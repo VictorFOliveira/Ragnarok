@@ -1,0 +1,29 @@
+name: mmorpg-dev
+services:
+  database:
+    image: mariadb:11.4
+    restart: unless-stopped
+    environment:
+      MARIADB_DATABASE: ${MARIADB_DATABASE:-portal}
+      MARIADB_USER: ${MARIADB_USER:-portal_app}
+      MARIADB_PASSWORD: ${MARIADB_PASSWORD:?Defina MARIADB_PASSWORD no arquivo .env}
+      MARIADB_ROOT_PASSWORD: ${MARIADB_ROOT_PASSWORD:?Defina MARIADB_ROOT_PASSWORD no arquivo .env}
+    volumes:
+      - portal_db:/var/lib/mysql
+    networks:
+      - private_backend
+    healthcheck:
+      test: ["CMD", "healthcheck.sh", "--connect", "--innodb_initialized"]
+      interval: 15s
+      timeout: 5s
+      retries: 10
+      start_period: 30s
+    mem_limit: 768m
+    command: ["--innodb-buffer-pool-size=128M", "--max-connections=80"]
+
+volumes:
+  portal_db:
+
+networks:
+  private_backend:
+    internal: true

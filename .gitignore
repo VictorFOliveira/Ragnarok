@@ -1,0 +1,18 @@
+# Segredos e arquivos de ambiente
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+
+# Dados, logs e backups locais
+/data/
+/backups/
+/logs/
+*.sql.gz
+*.dump
+
+# Dependências e builds
+node_modules/
+target/
+dist/
