@@ -1,15 +1,23 @@
 import { createServer } from 'node:http';
 import { readFileSync } from 'node:fs';
-import { randomBytes, createHash, scryptSync, timingSafeEqual } from 'node:crypto';
+import { randomBytes, createHash, scrypt, scryptSync, timingSafeEqual } from 'node:crypto';
 import { pathToFileURL } from 'node:url';
+import { promisify } from 'node:util';
 import { Store, ApiError } from './store.mjs';
 
 const SESSION_MS = 8 * 60 * 60 * 1000;
 const MAX_BODY = 16 * 1024;
+const PLAYER_SESSION_MS = 12 * 60 * 60 * 1000;
+const deriveKey = promisify(scrypt);
 const assets = new Map([
   ['/', ['index.html','text/html; charset=utf-8']],
   ['/assets/app.css', ['app.css','text/css; charset=utf-8']],
-  ['/assets/app.js', ['app.js','text/javascript; charset=utf-8']]
+  ['/assets/app.js', ['app.js','text/javascript; charset=utf-8']],
+  ['/players', ['player.html','text/html; charset=utf-8']],
+  ['/players/', ['player.html','text/html; charset=utf-8']],
+  ['/players/register', ['player.html','text/html; charset=utf-8']],
+  ['/assets/player.css', ['player.css','text/css; charset=utf-8']],
+  ['/assets/player.js', ['player.js','text/javascript; charset=utf-8']]
 ]);
 const hash = s => createHash('sha256').update(s).digest('hex');
 const secureEqual = (x, y) => timingSafeEqual(Buffer.from(hash(x)), Buffer.from(hash(y)));
@@ -21,6 +29,7 @@ function configFromEnv(env) {
     adminPassword: env.ADMIN_PASSWORD,
     agentToken: env.AGENT_TOKEN,
     secureCookie: env.COOKIE_SECURE === 'true',
+    playerRegistration: env.PLAYER_REGISTRATION_ENABLED !== 'false',
     port: Number(env.PORT || 8080),
     host: env.HOST || '0.0.0.0'
   };
@@ -46,7 +55,7 @@ function json(res, status, value, headers = {}) {
   res.end(JSON.stringify(value));
 }
 async function body(req) {
-  if (!(req.headers['content-type'] || '').toLowerCase().startsWith('application/json')) throw new ApiError(415, 'Use application/json.');
+  if ((req.headers['content-type'] || '').split(';')[0].trim().toLowerCase() !== 'application/json') throw new ApiError(415, 'Use application/json.');
   const chunks = []; let n = 0;
   for await (const chunk of req) {
     n += chunk.length;
@@ -71,6 +80,13 @@ function sessionToken(req) {
 function cookie(value, secure, maxAge) {
   return `mmorpg_session=${value}; Path=/; HttpOnly; SameSite=Strict; Max-Age=${maxAge}${secure ? '; Secure' : ''}`;
 }
+function playerToken(req) {
+  const m = String(req.headers.cookie || '').match(/(?:^|;\s*)mmorpg_player=([a-f0-9]{64})(?:;|$)/);
+  return m?.[1] || '';
+}
+function playerCookie(value, secure, maxAge) {
+  return `mmorpg_player=${value}; Path=/; HttpOnly; SameSite=Strict; Max-Age=${maxAge}${secure ? '; Secure' : ''}`;
+}
 function reqWorker(value) {
   const id = string(value, 60, 'Worker');
   if (!/^[a-zA-Z0-9_.-]+$/.test(id)) throw new ApiError(400, 'Worker inválido.');
@@ -83,6 +99,26 @@ export function createApp(config) {
   const store = new Store(c.dbPath);
   const salt = randomBytes(16), passwordHash = scryptSync(c.adminPassword, salt, 32);
   const attempts = new Map();
+  const dummySalt = randomBytes(16), dummyHash = randomBytes(32);
+  let playerKdfInFlight = 0;
+  const playerKdf = async (password, playerSalt) => {
+    if (playerKdfInFlight >= 4) throw new ApiError(429, 'Sistema ocupado. Tente novamente em alguns instantes.');
+    playerKdfInFlight++;
+    try { return await deriveKey(password, playerSalt, 32); }
+    finally { playerKdfInFlight--; }
+  };
+  const playerSession = req => {
+    const token = playerToken(req), data = token && store.playerSession(hash(token));
+    if (!data) throw new ApiError(401, 'Sessão inválida ou expirada.');
+    return { token, ...data };
+  };
+  const startPlayerSession = (req, res, player, status) => {
+    const old = playerToken(req), token = randomBytes(32).toString('hex'), csrfToken = randomBytes(32).toString('hex');
+    store.addPlayerSession(hash(token), player.id, csrfToken, Date.now()+PLAYER_SESSION_MS);
+    if (old) store.dropPlayerSession(hash(old));
+    store.log(player.username, 'LOGIN_JOGADOR', player.username);
+    return json(res,status,{player,csrf:csrfToken},{'set-cookie':playerCookie(token,c.secureCookie,PLAYER_SESSION_MS/1000)});
+  };
   const session = req => {
     const token = sessionToken(req);
     const data = token && store.session(hash(token));
@@ -93,14 +129,14 @@ export function createApp(config) {
     const header = req.headers['x-csrf-token'];
     if (typeof header !== 'string' || !secureEqual(header, s.csrf)) throw new ApiError(403, 'Token CSRF inválido.');
   };
-  const rateCheck = req => {
-    const id = req.socket.remoteAddress || 'unknown', now = Date.now();
+  const rateCheck = (req, scope='admin', limit=8) => {
+    const id = scope+':'+(req.socket.remoteAddress || 'unknown'), now = Date.now();
     // Bound the in-memory limiter even with many different IP addresses.
     if (attempts.size >= 5000) for (const [k,v] of attempts) { if (v.until < now) attempts.delete(k); }
     if (attempts.size >= 5000 && !attempts.has(id)) throw new ApiError(429, 'Tente novamente mais tarde.');
     let v = attempts.get(id);
     if (!v || v.until <= now) v = { count: 0, until: now + 600000 };
-    if (v.count >= 8) throw new ApiError(429, 'Muitas tentativas. Aguarde alguns minutos.');
+    if (v.count >= limit) throw new ApiError(429, 'Muitas tentativas. Aguarde alguns minutos.');
     v.count++; attempts.set(id,v);
     return id;
   };
@@ -136,6 +172,46 @@ export function createApp(config) {
           return json(res, 200, store.finish(match[1], b.result, string(b.summary, 240, 'Resumo'), b.assertions));
         }
         throw new ApiError(404, 'Rota não encontrada.');
+      }
+      if (p.startsWith('/api/player/')) {
+        if (p === '/api/player/config' && method === 'GET') return json(res,200,{registrationEnabled:c.playerRegistration});
+        if (p === '/api/player/register' && method === 'POST') {
+          if (!c.playerRegistration) throw new ApiError(403,'Cadastro de jogadores temporariamente fechado.');
+          rateCheck(req,'player-register',10);
+          const b=await body(req);
+          const username=string(b.username,32,'Usuário'), email=string(b.email,120,'E-mail').toLowerCase();
+          if (!/^[a-zA-Z0-9_.-]{3,32}$/.test(username)) throw new ApiError(400,'Use de 3 a 32 letras, números, ponto, hífen ou sublinhado.');
+          if ([c.adminUser.toLowerCase(),'admin','administrator','system','staff'].includes(username.toLowerCase())) throw new ApiError(400,'Nome de usuário indisponível.');
+          if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new ApiError(400,'E-mail inválido.');
+          if (typeof b.password!=='string'||b.password.length<12||b.password.length>128||!b.password.trim()) throw new ApiError(400,'A senha deve ter entre 12 e 128 caracteres.');
+          if (b.password!==b.passwordConfirmation) throw new ApiError(400,'As senhas não coincidem.');
+          const playerSalt=randomBytes(16);
+          const key=await playerKdf(b.password,playerSalt);
+          const player=store.registerPlayer(username,email,key.toString('hex'),playerSalt.toString('hex'));
+          return startPlayerSession(req,res,player,201);
+        }
+        if (p === '/api/player/login' && method === 'POST') {
+          rateCheck(req,'player-login',15);const b=await body(req);
+          const identifier=string(b.identifier,120,'Usuário ou e-mail');
+          if (typeof b.password!=='string'||!b.password.length||b.password.length>128) throw new ApiError(401,'Usuário ou senha inválidos.');
+          const a=store.playerForAuth(identifier);
+          const validHash=!!a?.passwordHash && /^[a-f0-9]{64}$/.test(a.passwordHash);
+          const validSalt=!!a?.passwordSalt && /^[a-f0-9]{32}$/.test(a.passwordSalt);
+          const candidate=await playerKdf(b.password,validSalt?Buffer.from(a.passwordSalt,'hex'):dummySalt);
+          const matches=timingSafeEqual(candidate,validHash?Buffer.from(a.passwordHash,'hex'):dummyHash);
+          if (!a?.enabled||!validHash||!validSalt||!matches) throw new ApiError(401,'Usuário ou senha inválidos.');
+          return startPlayerSession(req,res,store.playerProfile(a.id),200);
+        }
+        if (p === '/api/player/session' && method === 'GET') {
+          const s=playerSession(req);return json(res,200,{player:s.profile,csrf:s.csrf});
+        }
+        if (p === '/api/player/logout' && method === 'POST') {
+          const s=playerSession(req);csrf(req,s);
+          store.dropPlayerSession(hash(s.token));
+          store.log(s.profile.username,'LOGOUT_JOGADOR',s.profile.username);
+          return json(res,200,{ok:true},{'set-cookie':playerCookie('',c.secureCookie,0)});
+        }
+        throw new ApiError(404,'Rota não encontrada.');
       }
       if (p === '/api/auth/login' && method === 'POST') {
         const addr = rateCheck(req);

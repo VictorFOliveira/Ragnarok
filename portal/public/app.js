@@ -52,7 +52,7 @@ function renderOverview(d) {
   const progress=(title,n,cls)=>`<div class="quality-row"><span>${title}</span><strong>${esc(n)}</strong><progress class="${cls}" value="${Number(n)}" max="${total}"></progress></div>`;
   $('content').innerHTML=`
     <div class="metrics">
-      ${metric('Contas cadastradas',d.accounts.total,`${d.accounts.active} ativas`)}
+      ${metric('Contas cadastradas',d.accounts.total,`${d.accounts.active} ativas · ${d.accounts.players} jogadores`)}
       ${metric('Testes nas últimas 24h',r.total,`${r.running} em execução`)}
       ${metric('Taxa de sucesso',r.passRate===null?'—':r.passRate+'%',`${r.passed} concluídos com sucesso`)}
       ${metric('Falhas nas últimas 24h',r.failed,'Ambiente de simulação')}
@@ -66,10 +66,10 @@ function renderOverview(d) {
     ${runTable(d.recent)}`;
 }
 function renderAccounts(d) {
-  const rows=d.accounts.map(a=>`<tr><td class="strong">${esc(a.username)}</td><td>${esc(a.email)}</td><td>${pill(a.enabled?'enabled':'disabled')}</td><td>${esc(when(a.createdAt))}</td><td><button class="${a.enabled?'danger':'secondary'}" data-account="${esc(a.id)}" data-enabled="${a.enabled?'false':'true'}">${a.enabled?'Desativar':'Ativar'}</button></td></tr>`).join('');
-  $('content').innerHTML=`<div class="toolbar"><form id="search-form" class="search-form" role="search"><input name="q" value="${esc(accountQuery)}" placeholder="Buscar usuário ou e-mail" aria-label="Buscar conta" maxlength="100"><button class="secondary" type="submit">Buscar</button></form><button class="primary" id="new-account">Nova conta</button></div>
-  <section class="card table-card"><div class="section-head"><div><h2>Cadastro de contas</h2><p class="caption">Registros administrativos; integração com autenticação de jogadores pendente.</p></div><span class="caption">${d.accounts.length} registros exibidos</span></div>
-  ${d.accounts.length?`<div class="table-scroll"><table><thead><tr><th>Usuário</th><th>E-mail</th><th>Status</th><th>Cadastro</th><th>Ação</th></tr></thead><tbody>${rows}</tbody></table></div>`:empty('Nenhuma conta encontrada.')}</section>`;
+  const rows=d.accounts.map(a=>`<tr><td class="strong">${esc(a.username)}</td><td>${esc(a.email)}<span class="cell-sub">${a.emailVerified?'Verificado':'Não verificado'}</span></td><td>${a.origin==='player'?'Jogador':'Administrativo'}<span class="cell-sub">${a.credentialReady?'Credencial criada':'Sem credencial'}</span></td><td>${pill(a.enabled?'enabled':'disabled')}</td><td>${esc(when(a.createdAt))}</td><td><button class="${a.enabled?'danger':'secondary'}" data-account="${esc(a.id)}" data-enabled="${a.enabled?'false':'true'}">${a.enabled?'Desativar':'Ativar'}</button></td></tr>`).join('');
+  $('content').innerHTML=`<div class="toolbar"><form id="search-form" class="search-form" role="search"><input name="q" value="${esc(accountQuery)}" placeholder="Buscar usuário ou e-mail" aria-label="Buscar conta" maxlength="100"><button class="secondary" type="submit">Buscar</button></form><button class="primary" id="new-account">Registro manual</button></div>
+  <section class="card table-card"><div class="section-head"><div><h2>Cadastro de contas</h2><p class="caption">Cadastros públicos de jogadores e registros manuais do administrador.</p></div><span class="caption">${d.accounts.length} registros exibidos</span></div>
+  ${d.accounts.length?`<div class="table-scroll"><table><thead><tr><th>Usuário</th><th>E-mail</th><th>Origem / acesso</th><th>Status</th><th>Cadastro</th><th>Ação</th></tr></thead><tbody>${rows}</tbody></table></div>`:empty('Nenhuma conta encontrada.')}</section>`;
 }
 function renderAgents(d) {
   workerLabel(d.worker);
@@ -84,7 +84,7 @@ function renderAgents(d) {
       <div class="agent-actions"><button class="secondary" data-agent="${esc(a.id)}" data-enabled="${a.enabled?'false':'true'}">${a.enabled?'Pausar':'Ativar'}</button><button class="primary" data-trigger="${esc(a.id)}" ${a.enabled?'':'disabled'}>Executar agora</button></div>
     </article>`).join('')}</div>`;
 }
-const auditLabel={LOGIN_ADMIN:'Login administrativo',LOGOUT_ADMIN:'Logout administrativo',CONTA_CRIADA:'Conta criada',CONTA_ATIVADA:'Conta ativada',CONTA_DESATIVADA:'Conta desativada',AGENTE_ATIVADO:'Agente ativado',AGENTE_PAUSADO:'Agente pausado',AGENTE_ENFILEIRADO:'Execução solicitada'};
+const auditLabel={JOGADOR_CADASTRADO:'Jogador cadastrado',LOGIN_JOGADOR:'Login de jogador',LOGOUT_JOGADOR:'Logout de jogador',LOGIN_ADMIN:'Login administrativo',LOGOUT_ADMIN:'Logout administrativo',CONTA_CRIADA:'Conta criada',CONTA_ATIVADA:'Conta ativada',CONTA_DESATIVADA:'Conta desativada',AGENTE_ATIVADO:'Agente ativado',AGENTE_PAUSADO:'Agente pausado',AGENTE_ENFILEIRADO:'Execução solicitada'};
 function renderAudit(d) {
   $('content').innerHTML=`<section class="card table-card"><div class="section-head"><h2>Últimos eventos administrativos</h2><span class="caption">Até 100 registros</span></div>${d.audit.length?`<div class="table-scroll"><table><thead><tr><th>Data e hora</th><th>Responsável</th><th>Ação</th><th>Alvo</th></tr></thead><tbody>${d.audit.map(a=>`<tr><td>${esc(when(a.at))}</td><td>${esc(a.actor)}</td><td class="strong">${esc(auditLabel[a.action]||a.action)}</td><td>${esc(a.target)}</td></tr>`).join('')}</tbody></table></div>`:empty('Nenhuma atividade registrada.')}</section>`;
 }
@@ -115,7 +115,7 @@ function showDialog(title,content) {
   if(!$('dialog').open)$('dialog').showModal();
 }
 function newAccount() {
-  showDialog('Nova conta',`<form id="create-account" class="form-grid"><label for="account-user">Nome de usuário</label><input id="account-user" name="username" required minlength="3" maxlength="32" pattern="[A-Za-z0-9_.-]+" autocomplete="off"><label for="account-email">E-mail</label><input id="account-email" name="email" type="email" maxlength="120" required autocomplete="off"><button type="submit" class="primary">Criar conta</button><p class="error form-message" id="account-error" role="alert" hidden></p></form>`);
+  showDialog('Novo registro manual',`<p class="caption">Este registro não cria credenciais de login. Para cadastro com senha, use o portal público do jogador.</p><form id="create-account" class="form-grid"><label for="account-user">Nome de usuário</label><input id="account-user" name="username" required minlength="3" maxlength="32"  autocomplete="off"><label for="account-email">E-mail</label><input id="account-email" name="email" type="email" maxlength="120" required autocomplete="off"><button type="submit" class="primary">Criar conta</button><p class="error form-message" id="account-error" role="alert" hidden></p></form>`);
 }
 async function runDetail(id) {
   showDialog('Detalhes da execução','<div class="loading">Carregando…</div>');

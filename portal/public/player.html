@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light">
+  <title>Portal do jogador · MMORPG</title>
+  <link rel="stylesheet" href="/assets/player.css">
+  <script defer src="/assets/player.js"></script>
+</head>
+<body>
+  <header class="header">
+    <a class="brand" href="/players">M<span>·</span>World</a>
+    <a class="admin-link" href="/">Administração</a>
+  </header>
+  <main class="layout">
+    <section class="about" aria-labelledby="intro">
+      <p class="section-label">Portal do jogador</p>
+      <h1 id="intro">Sua jornada começa aqui.</h1>
+      <p>Crie uma conta para ter acesso à sua área de jogador e acompanhar o status do seu cadastro.</p>
+      <div class="world-status"><span class="status-dot" id="availability-dot"></span><span id="availability-text">Consultando disponibilidade do cadastro</span></div>
+    </section>
+    <section class="panel" id="auth" aria-labelledby="auth-title">
+      <h2 id="auth-title">Acesse sua conta</h2>
+      <div class="tabs" role="tablist" aria-label="Cadastro e login">
+        <button id="tab-login" type="button" role="tab" aria-selected="true" aria-controls="login-form">Entrar</button>
+        <button id="tab-register" type="button" role="tab" aria-selected="false" aria-controls="register-form">Criar conta</button>
+      </div>
+      <p id="closed" class="notice" hidden>Novos cadastros estão temporariamente fechados.</p>
+      <form id="login-form" class="form" role="tabpanel" aria-labelledby="tab-login">
+        <label for="identifier">Usuário ou e-mail</label>
+        <input id="identifier" name="identifier" autocomplete="username" maxlength="120" required>
+        <label for="login-password">Senha</label>
+        <input id="login-password" name="password" type="password" autocomplete="current-password" maxlength="128" required>
+        <button type="submit" class="primary">Entrar</button>
+        <p id="login-error" class="error" role="alert" hidden></p>
+      </form>
+      <form id="register-form" class="form" role="tabpanel" aria-labelledby="tab-register" hidden>
+        <label for="register-user">Nome de usuário</label>
+        <input id="register-user" name="username" autocomplete="username" required minlength="3" maxlength="32" pattern="[A-Za-z0-9_.\-]+">
+        <p class="hint">De 3 a 32 caracteres: letras, números, ponto, hífen ou sublinhado.</p>
+        <label for="register-email">E-mail</label>
+        <input id="register-email" name="email" type="email" autocomplete="email" maxlength="120" required>
+        <label for="register-password">Senha</label>
+        <input id="register-password" name="password" type="password" autocomplete="new-password" required minlength="12" maxlength="128">
+        <p class="hint">Use uma senha exclusiva com pelo menos 12 caracteres.</p>
+        <label for="register-confirm">Confirme sua senha</label>
+        <input id="register-confirm" name="passwordConfirmation" type="password" autocomplete="new-password" required minlength="12" maxlength="128">
+        <button type="submit" class="primary">Criar minha conta</button>
+        <p id="register-error" class="error" role="alert" hidden></p>
+      </form>
+    </section>
+    <section class="panel account-panel" id="account" hidden aria-labelledby="account-title">
+      <div class="account-head"><span id="account-icon" class="account-icon" aria-hidden="true"></span><div><span class="section-label">Minha conta</span><h2 id="account-title"></h2></div></div>
+      <p id="account-message" class="success" role="status" hidden></p>
+      <dl class="details">
+        <div><dt>Usuário</dt><dd id="profile-username"></dd></div>
+        <div><dt>E-mail</dt><dd id="profile-email"></dd></div>
+        <div><dt>Verificação do e-mail</dt><dd id="profile-verified"></dd></div>
+        <div><dt>Cadastro</dt><dd id="profile-date"></dd></div>
+        <div><dt>Status da conta</dt><dd><span id="profile-status" class="active"></span></dd></div>
+      </dl>
+      <div class="notice">O cadastro pertence ao portal. O acesso ao jogo ainda será integrado.</div>
+      <button id="logout-player" type="button" class="secondary">Sair da conta</button>
+      <p id="account-error" class="error" role="alert" hidden></p>
+    </section>
+  </main>
+  <footer>Portal do jogador · Ambiente de desenvolvimento</footer>
+</body>
+</html>

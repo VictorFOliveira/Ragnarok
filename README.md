@@ -1,6 +1,6 @@
 # Projeto MMORPG — desenvolvimento
 
-Portal administrativo independente e ambiente de QA sintético. A primeira versão permite administrar registros de contas, acompanhar auditoria e executar agentes autônomos de teste continuamente.
+Portal administrativo independente e ambiente de QA sintético. O portal permite cadastrar e autenticar jogadores, administrar contas, acompanhar auditoria e executar agentes autônomos de teste continuamente.
 
 ## Referência upstream
 
@@ -13,7 +13,8 @@ O upstream é mantido como referência técnica em `docs/upstream.md`. Este repo
 ## O que está implementado
 
 - Portal web responsivo, login de administrador, sessão HttpOnly, proteção CSRF.
-- Cadastro administrativo de contas, busca, ativação/desativação, trilha de auditoria. Não cria credenciais de jogador nem integra contas a um jogo.
+- Cadastro público de jogadores, senha armazenada com scrypt e salt individual, login por usuário ou e-mail e área da conta.
+- Administração de contas, origem do cadastro, busca, ativação/desativação, revogação de sessões e trilha de auditoria. Registros manuais são metadados e não possuem credenciais; a autenticação de jogadores é independente da administração. Não há integração a um servidor de jogo.
 - Worker de QA separado da aplicação web. Três agentes autônomos orientados por objetivos: Explorador, Coletor e Comerciante.
 - Cada agente verifica ações válidas, negativas e invariantes; as execuções possuem status, detalhes, histórico e resultado.
 - Pausa, retomada, execução sob demanda e recorrência de 60 segundos por agente.
@@ -41,11 +42,19 @@ O portal fica em `http://127.0.0.1:8080` no servidor (porta configurável). A co
 ssh -L 8080:127.0.0.1:8080 usuario@IP_DA_VPS
 ```
 
-Então abra `http://localhost:8080` no seu computador. Faça login com `ADMIN_USER` e `ADMIN_PASSWORD` definidos em `.env`.
+Então abra `http://localhost:8080/` no seu computador. Faça login com `ADMIN_USER` e `ADMIN_PASSWORD` definidos em `.env`.
+
+### Portal de jogadores
+
+- `http://localhost:8080/players/register`: novo cadastro.
+- `http://localhost:8080/players`: entrada e área do jogador.
+- Para suspender novos cadastros, altere `PLAYER_REGISTRATION_ENABLED=false` em `.env` e recrie o serviço do portal. Jogadores já registrados continuam podendo entrar.
+
+As contas públicas aparecem imediatamente na administração. O e-mail é validado apenas no formato e permanece não verificado. Não há envio de e-mails, recuperação de senha ou vínculo com o jogo ainda. Veja `docs/player-registration.md`.
 
 ### Publicação
 
-Antes de expor publicamente, configure HTTPS e controle de acesso no proxy/rede, ajuste o encaminhamento da aplicação e defina `COOKIE_SECURE=true`. Bloqueie a rota `/internal/` no proxy público. Não exponha MariaDB ou serviços internos externamente. A publicação com domínio e Cloudflare ainda não foi realizada. O portal usa um administrador inicial configurado por ambiente; funções adicionais e MFA permanecem como próximos passos.
+Antes de expor publicamente, configure HTTPS e controle de acesso no proxy/rede, ajuste o encaminhamento da aplicação e defina `COOKIE_SECURE=true`. Bloqueie a rota `/internal/` no proxy público. Não exponha MariaDB ou serviços internos externamente. A publicação com domínio e Cloudflare ainda não foi realizada. O portal usa um administrador inicial configurado por ambiente; funções adicionais e MFA permanecem como próximos passos. Configure rate limiting no proxy público: os limites internos são por endereço do peer de rede (não confiam em cabeçalhos encaminhados). Revise proteção antiabuso, confirmação de e-mail, recuperação de senha e política de privacidade antes de abrir o cadastro publicamente.
 
 ## Desenvolvimento e testes
 
@@ -73,6 +82,8 @@ O comando local do portal utiliza `./data/portal.sqlite` por padrão. A variáve
 
 - [x] Autenticação e painel administrativo independente.
 - [x] Registro administrativo de contas, status e auditoria.
+- [x] Cadastro público, login e área de jogador no portal.
+- [ ] Confirmar e-mail, recuperação de senha e vinculação das contas legadas.
 - [x] Agentes de QA e histórico de testes recorrentes.
 - [ ] Validar implantação Docker real na VPS.
 - [ ] Backup automatizado, domínio e HTTPS.

@@ -33,10 +33,10 @@ O serviço interno usa uma reserva transacional, sequência de ações e replay 
 
 - O armazenamento SQLite do MVP suporta processo único do portal; o worker não acessa o banco diretamente. MariaDB continua opcional e sem integração implementada nesta versão.
 - A autenticação administrativa usa scrypt e sessões com token aleatório armazenado como hash, cookie HttpOnly e proteção CSRF. O limitador de tentativas de login é local ao processo. Configure restrições de acesso e HTTPS antes da exposição pública.
-- Não existe login para jogadores, integração com jogo, gateway de pagamento, autorização multiadministrador, MFA, backup automatizado nem teste de carga da VPS.
+- Existe cadastro e login independente de jogadores no portal. Ainda não existe integração com jogo, confirmação de e-mail, recuperação de senha, gateway de pagamento, autorização multiadministrador, MFA, backup automatizado nem teste de carga da VPS.
 - Testes sintéticos verificam apenas o simulador e a API implementada; não demonstram funcionamento de um servidor MMORPG real.
 - Para integrar um ambiente de jogo futuro, definir uma API de testes autorizada e isolada, com credenciais próprias e limites de execução. Não executar agentes em produção sem um projeto de testes específico.
 
 ## Testes automatizados
 
-Execute `npm test`. A suíte cobre autenticação/CSRF, cadastro/busca/status, auditoria, três cenários de agentes, replay, conflito de sequência, falhas, persistência e invariantes do mundo sintético.
+Execute `npm test`. A suíte cobre autenticação/CSRF, cadastro/busca/status, cadastro público e login de jogadores, revogação de sessões, migração, limitador de cadastro, auditoria, três cenários de agentes, replay, conflito de sequência, falhas, persistência e invariantes do mundo sintético.

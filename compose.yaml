@@ -12,6 +12,7 @@ services:
       ADMIN_PASSWORD: ${ADMIN_PASSWORD:?Defina ADMIN_PASSWORD com pelo menos 12 caracteres}
       AGENT_TOKEN: ${AGENT_TOKEN:?Defina AGENT_TOKEN com pelo menos 32 caracteres}
       COOKIE_SECURE: ${COOKIE_SECURE:-false}
+      PLAYER_REGISTRATION_ENABLED: ${PLAYER_REGISTRATION_ENABLED:-true}
     ports:
       - "127.0.0.1:${PORTAL_PORT:-8080}:8080"
     volumes:

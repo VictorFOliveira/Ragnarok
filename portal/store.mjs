@@ -19,7 +19,9 @@ export class Store {
       CREATE TABLE IF NOT EXISTS accounts (
         id TEXT PRIMARY KEY, username TEXT NOT NULL COLLATE NOCASE UNIQUE,
         email TEXT NOT NULL COLLATE NOCASE UNIQUE, enabled INTEGER NOT NULL DEFAULT 1,
-        created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL
+        created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL,
+        origin TEXT NOT NULL DEFAULT 'admin', password_hash TEXT, password_salt TEXT,
+        email_verified INTEGER NOT NULL DEFAULT 0
       );
       CREATE TABLE IF NOT EXISTS sessions (
         token_hash TEXT PRIMARY KEY, csrf TEXT NOT NULL, expires_at INTEGER NOT NULL
@@ -49,6 +51,27 @@ export class Store {
         id INTEGER PRIMARY KEY CHECK(id=1), worker_id TEXT NOT NULL, heartbeat_at INTEGER NOT NULL
       );
     `);
+    // Upgrade the first MVP database in place; preserve existing account records.
+    this.tx(() => {
+      const columns = new Set(this.db.prepare('PRAGMA table_info(accounts)').all().map(x => x.name));
+      const migrations = {
+        origin: "TEXT NOT NULL DEFAULT 'admin'",
+        password_hash: "TEXT",
+        password_salt: "TEXT",
+        email_verified: "INTEGER NOT NULL DEFAULT 0"
+      };
+      for (const [column, definition] of Object.entries(migrations)) {
+        if (!columns.has(column)) this.db.exec(`ALTER TABLE accounts ADD COLUMN ${column} ${definition}`);
+      }
+      this.db.exec(`
+        CREATE TABLE IF NOT EXISTS player_sessions (
+          token_hash TEXT PRIMARY KEY, player_id TEXT NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+          csrf TEXT NOT NULL, expires_at INTEGER NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS player_sessions_player ON player_sessions(player_id);
+        CREATE INDEX IF NOT EXISTS player_sessions_expiry ON player_sessions(expires_at);
+      `);
+    });
     PROFILES.forEach((p, i) => this.db.prepare(
       'INSERT OR IGNORE INTO agents(id,name,description,interval_ms,due_at) VALUES(?,?,?,?,?)'
     ).run(p.id, p.name, p.description, p.intervalMs, Date.now() + i * 1000));
@@ -71,22 +94,51 @@ export class Store {
   dropSession(hash) { this.db.prepare('DELETE FROM sessions WHERE token_hash=?').run(hash); }
   accounts(search = '') {
     const pattern = '%' + search.replace(/[%_\\]/g, '\\$&') + '%';
-    return this.db.prepare(`SELECT id,username,email,enabled,created_at AS createdAt,updated_at AS updatedAt FROM accounts WHERE username LIKE ? ESCAPE '\\' OR email LIKE ? ESCAPE '\\' ORDER BY created_at DESC LIMIT 500`).all(pattern, pattern).map(x => ({ ...x, enabled: !!x.enabled }));
+    return this.db.prepare(`SELECT id,username,email,enabled,created_at AS createdAt,updated_at AS updatedAt,origin,email_verified AS emailVerified,(password_hash IS NOT NULL) AS credentialReady FROM accounts WHERE username LIKE ? ESCAPE '\\' OR email LIKE ? ESCAPE '\\' ORDER BY created_at DESC LIMIT 500`).all(pattern, pattern).map(x => ({ ...x, enabled: !!x.enabled, emailVerified: !!x.emailVerified, credentialReady: !!x.credentialReady }));
   }
   addAccount(username, email, actor) {
     const id = randomUUID(), now = Date.now();
     return this.tx(() => {
       if (this.db.prepare('SELECT 1 FROM accounts WHERE username=? OR email=?').get(username, email)) throw new ApiError(409, 'Usuário ou e-mail já cadastrado.');
-      this.db.prepare('INSERT INTO accounts VALUES(?,?,?,1,?,?)').run(id, username, email, now, now);
+      this.db.prepare('INSERT INTO accounts(id,username,email,enabled,created_at,updated_at) VALUES(?,?,?,1,?,?)').run(id, username, email, now, now);
       this.log(actor, 'CONTA_CRIADA', username);
-      return { id, username, email, enabled: true, createdAt: now, updatedAt: now };
+      return { id, username, email, enabled: true, createdAt: now, updatedAt: now, origin: 'admin', credentialReady: false, emailVerified: false };
     });
   }
+  registerPlayer(username, email, passwordHash, passwordSalt) {
+    const id = randomUUID(), now = Date.now();
+    return this.tx(() => {
+      if (this.db.prepare('SELECT 1 FROM accounts WHERE username=? OR email=?').get(username, email)) throw new ApiError(409, 'Usuário ou e-mail indisponível.');
+      this.db.prepare("INSERT INTO accounts(id,username,email,enabled,created_at,updated_at,origin,password_hash,password_salt) VALUES(?,?,?,1,?,?,'player',?,?)")
+        .run(id, username, email, now, now, passwordHash, passwordSalt);
+      this.log(username, 'JOGADOR_CADASTRADO', username);
+      return this.playerProfile(id);
+    });
+  }
+  playerProfile(id) {
+    const a = this.db.prepare('SELECT id,username,email,enabled,email_verified AS emailVerified,created_at AS createdAt FROM accounts WHERE id=?').get(id);
+    return a ? { ...a, enabled: !!a.enabled, emailVerified: !!a.emailVerified } : null;
+  }
+  playerForAuth(identifier) {
+    return this.db.prepare('SELECT id,username,enabled,password_hash AS passwordHash,password_salt AS passwordSalt FROM accounts WHERE username=? OR email=?').get(identifier, identifier);
+  }
+  addPlayerSession(hash, id, csrf, expiry) {
+    this.db.prepare('DELETE FROM player_sessions WHERE expires_at<=?').run(Date.now());
+    const r = this.db.prepare('INSERT INTO player_sessions(token_hash,player_id,csrf,expires_at) SELECT ?,id,?,? FROM accounts WHERE id=? AND enabled=1 AND password_hash IS NOT NULL').run(hash,csrf,expiry,id);
+    if (!r.changes) throw new ApiError(401, 'Usuário ou senha inválidos.');
+  }
+  playerSession(hash) {
+    const row = this.db.prepare('SELECT s.csrf,s.player_id AS playerId FROM player_sessions s JOIN accounts a ON a.id=s.player_id WHERE s.token_hash=? AND s.expires_at>? AND a.enabled=1 AND a.password_hash IS NOT NULL').get(hash, Date.now());
+    if (!row) return null;
+    return { csrf: row.csrf, profile: this.playerProfile(row.playerId) };
+  }
+  dropPlayerSession(hash) { this.db.prepare('DELETE FROM player_sessions WHERE token_hash=?').run(hash); }
   setAccount(id, enabled, actor) {
     return this.tx(() => {
       const row = this.db.prepare('SELECT username FROM accounts WHERE id=?').get(id);
       if (!row) throw new ApiError(404, 'Conta não encontrada.');
       this.db.prepare('UPDATE accounts SET enabled=?,updated_at=? WHERE id=?').run(Number(enabled), Date.now(), id);
+      if (!enabled) this.db.prepare('DELETE FROM player_sessions WHERE player_id=?').run(id);
       this.log(actor, enabled ? 'CONTA_ATIVADA' : 'CONTA_DESATIVADA', row.username);
       return { id, enabled };
     });
@@ -187,7 +239,7 @@ export class Store {
   }
   audit() { return this.db.prepare('SELECT id,actor,action,target,at FROM audit ORDER BY id DESC LIMIT 100').all(); }
   dashboard() {
-    const accounts = this.db.prepare('SELECT COUNT(*) AS total,COALESCE(SUM(enabled),0) AS active FROM accounts').get();
+    const accounts = this.db.prepare(`SELECT COUNT(*) AS total,COALESCE(SUM(enabled),0) AS active,COALESCE(SUM(origin='player'),0) AS players,COALESCE(SUM(origin='player' AND enabled=1),0) AS activePlayers FROM accounts`).get();
     const results = this.db.prepare(`SELECT COUNT(*) AS total,COALESCE(SUM(status='passed'),0) AS passed,
       COALESCE(SUM(status='failed'),0) AS failed,COALESCE(SUM(status='running'),0) AS running
       FROM runs WHERE started_at>=?`).get(Date.now() - 86400000);
