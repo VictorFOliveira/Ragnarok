@@ -1,29 +1,65 @@
 name: mmorpg-dev
 services:
-  database:
-    image: mariadb:11.4
+  portal:
+    build: .
     restart: unless-stopped
     environment:
-      MARIADB_DATABASE: ${MARIADB_DATABASE:-portal}
-      MARIADB_USER: ${MARIADB_USER:-portal_app}
-      MARIADB_PASSWORD: ${MARIADB_PASSWORD:?Defina MARIADB_PASSWORD no arquivo .env}
-      MARIADB_ROOT_PASSWORD: ${MARIADB_ROOT_PASSWORD:?Defina MARIADB_ROOT_PASSWORD no arquivo .env}
+      NODE_ENV: production
+      HOST: 0.0.0.0
+      PORT: 8080
+      DB_PATH: /data/portal.sqlite
+      ADMIN_USER: ${ADMIN_USER:-admin}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:?Defina ADMIN_PASSWORD com pelo menos 12 caracteres}
+      AGENT_TOKEN: ${AGENT_TOKEN:?Defina AGENT_TOKEN com pelo menos 32 caracteres}
+      COOKIE_SECURE: ${COOKIE_SECURE:-false}
+    ports:
+      - "127.0.0.1:${PORTAL_PORT:-8080}:8080"
     volumes:
-      - portal_db:/var/lib/mysql
+      - portal_data:/data
     networks:
+      - frontend
       - private_backend
     healthcheck:
-      test: ["CMD", "healthcheck.sh", "--connect", "--innodb_initialized"]
+      test: ["CMD","node","-e","fetch('http://127.0.0.1:8080/healthz').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
       interval: 15s
       timeout: 5s
-      retries: 10
-      start_period: 30s
-    mem_limit: 768m
-    command: ["--innodb-buffer-pool-size=128M", "--max-connections=80"]
+      retries: 5
+      start_period: 10s
+    mem_limit: 256m
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+  agent-worker:
+    build: .
+    command: ["node","agent-worker/worker.mjs"]
+    restart: unless-stopped
+    depends_on:
+      portal:
+        condition: service_healthy
+    environment:
+      PORTAL_URL: http://portal:8080
+      AGENT_TOKEN: ${AGENT_TOKEN:?Defina AGENT_TOKEN}
+      AGENT_POLL_MS: ${AGENT_POLL_MS:-5000}
+      WORKER_ID: qa-worker-01
+    networks:
+      - private_backend
+    mem_limit: 192m
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
 
 volumes:
-  portal_db:
+  portal_data:
 
 networks:
+  frontend:
   private_backend:
     internal: true

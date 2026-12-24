@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light">
+  <title>Administração · MMORPG</title>
+  <link rel="stylesheet" href="/assets/app.css">
+  <script defer src="/assets/app.js"></script>
+</head>
+<body>
+  <main id="login" class="login-screen">
+    <section class="login-card" aria-labelledby="login-title">
+      <div class="brand">M<span>·</span>Admin</div>
+      <h1 id="login-title">Acessar administração</h1>
+      <p class="muted">Entre com suas credenciais de administrador.</p>
+      <form id="login-form" class="form-grid">
+        <label for="username">Usuário</label>
+        <input id="username" name="username" autocomplete="username" maxlength="32" required placeholder="admin">
+        <label for="password">Senha</label>
+        <input id="password" name="password" type="password" autocomplete="current-password" required>
+        <button type="submit" class="primary">Entrar</button>
+        <p id="login-error" class="error" role="alert" hidden></p>
+      </form>
+    </section>
+  </main>
+  <div id="app" class="app-shell" hidden>
+    <aside class="sidebar">
+      <div class="brand">M<span>·</span>Admin</div>
+      <nav class="nav" aria-label="Navegação principal">
+        <button data-view="overview" class="active">Visão geral</button>
+        <button data-view="accounts">Contas</button>
+        <button data-view="agents">Agentes de teste</button>
+        <button data-view="runs">Execuções</button>
+        <button data-view="audit">Auditoria</button>
+      </nav>
+      <div class="side-bottom">
+        <span class="caption">Ambiente de desenvolvimento</span>
+        <button id="logout" class="logout">Sair</button>
+      </div>
+    </aside>
+    <section class="main">
+      <header class="topbar">
+        <div><p class="eyebrow">Administração</p><h1 id="view-title">Visão geral</h1></div>
+        <div class="header-actions">
+          <span id="worker-status" class="pill neutral">Verificando worker</span>
+          <button id="refresh" class="secondary">Atualizar</button>
+          <div class="avatar" id="avatar" aria-label="Administrador"></div>
+        </div>
+      </header>
+      <div id="banner" class="notice" role="status" hidden></div>
+      <div id="content" class="content" aria-live="polite"></div>
+      <footer class="foot">Portal administrativo · Testes isolados do ambiente de jogo</footer>
+    </section>
+  </div>
+  <dialog id="dialog" aria-labelledby="dialog-title">
+    <div class="dialog-head"><h2 id="dialog-title"></h2><button class="secondary" id="dialog-close" aria-label="Fechar">Fechar</button></div>
+    <div id="dialog-body"></div>
+  </dialog>
+</body>
+</html>

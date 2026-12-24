@@ -1,6 +1,6 @@
 # Projeto MMORPG — desenvolvimento
 
-Repositório de trabalho do projeto, separado de dependências de terceiros e de recursos do jogo.
+Portal administrativo independente e ambiente de QA sintético. A primeira versão permite administrar registros de contas, acompanhar auditoria e executar agentes autônomos de teste continuamente.
 
 ## Referência upstream
 
@@ -8,35 +8,75 @@ Repositório de trabalho do projeto, separado de dependências de terceiros e de
 - Branch upstream: `master`
 - Licença informada pelo upstream: GPL-3.0.
 
-A referência ao rAthena não inclui uma cópia do cliente original nem de seus mapas, sprites, músicas ou outros arquivos proprietários. Recursos do jogo devem ser próprios ou devidamente autorizados. As licenças dos componentes deverão ser preservadas.
+O upstream é mantido como referência técnica em `docs/upstream.md`. Este repositório não contém cliente original, mapas, sprites, músicas ou outros recursos proprietários; recursos futuros devem ser próprios ou autorizados. Não há integração executada com um servidor de jogo.
 
-## Arquitetura inicial
+## O que está implementado
 
-- VPS Linux de 4 GB de RAM.
-- Docker Compose para serviços de infraestrutura.
-- MariaDB para o banco de dados independente do portal.
-- Portal de administração e contas (a implementar).
-- Cliente web e sistema multiplayer com recursos próprios ou autorizados (a definir).
-- Proxy HTTPS e domínio (a configurar).
+- Portal web responsivo, login de administrador, sessão HttpOnly, proteção CSRF.
+- Cadastro administrativo de contas, busca, ativação/desativação, trilha de auditoria. Não cria credenciais de jogador nem integra contas a um jogo.
+- Worker de QA separado da aplicação web. Três agentes autônomos orientados por objetivos: Explorador, Coletor e Comerciante.
+- Cada agente verifica ações válidas, negativas e invariantes; as execuções possuem status, detalhes, histórico e resultado.
+- Pausa, retomada, execução sob demanda e recorrência de 60 segundos por agente.
+- Simulação isolada: nenhum agente utiliza contas reais, serviços externos ou um modelo de linguagem. São políticas de decisão determinísticas baseadas em observações do ambiente.
+- Persistência SQLite local, sem bibliotecas npm externas, para manter o MVP leve na VPS de 4 GB. MariaDB foi preservado como serviço opcional em `compose.mariadb.yaml` para integrações futuras.
 
-## Ambiente local
+## Iniciar com Docker Compose
 
-Após instalar Docker e Docker Compose, copie `.env.example` para `.env` e defina senhas fortes e distintas. Execute:
+Requisitos: Docker Engine e Docker Compose v2.
 
 ```bash
-docker compose up -d
+cp .env.example .env
+# Edite .env e informe ADMIN_PASSWORD (12+ caracteres) e AGENT_TOKEN (32+).
+# Para gerar valores aleatórios, execute cada comando separadamente:
+openssl rand -hex 24
+openssl rand -hex 32
+docker compose up -d --build
 docker compose ps
+docker compose logs -f agent-worker
 ```
 
-O Compose inicial disponibiliza somente o banco de dados na rede interna do projeto. Não publica a porta do banco na internet.
+O portal fica em `http://127.0.0.1:8080` no servidor (porta configurável). A conexão é limitada à interface de loopback; o worker não possui porta publicada. Para acessar com segurança durante desenvolvimento remoto, use um túnel SSH (substitua os valores pelos dados da VPS):
+
+```bash
+ssh -L 8080:127.0.0.1:8080 usuario@IP_DA_VPS
+```
+
+Então abra `http://localhost:8080` no seu computador. Faça login com `ADMIN_USER` e `ADMIN_PASSWORD` definidos em `.env`.
+
+### Publicação
+
+Antes de expor publicamente, configure HTTPS e controle de acesso no proxy/rede, ajuste o encaminhamento da aplicação e defina `COOKIE_SECURE=true`. Bloqueie a rota `/internal/` no proxy público. Não exponha MariaDB ou serviços internos externamente. A publicação com domínio e Cloudflare ainda não foi realizada. O portal usa um administrador inicial configurado por ambiente; funções adicionais e MFA permanecem como próximos passos.
+
+## Desenvolvimento e testes
+
+Node.js 24+ (com SQLite integrado), sem instalação de dependências npm.
+
+```bash
+npm test
+node --env-file=.env portal/server.mjs
+# Em outro terminal, no mesmo ambiente local:
+PORTAL_URL=http://127.0.0.1:8080 node --env-file=.env agent-worker/worker.mjs
+```
+
+O comando local do portal utiliza `./data/portal.sqlite` por padrão. A variável `DB_PATH` pode trocar o caminho. Em Docker, os dados são persistidos no volume `portal_data`. O Compose usa limites de memória de 256 MiB (portal) e 192 MiB (worker); são limites de configuração, não medições de uso real.
+
+## Organização
+
+- `portal/`: API, armazenamento e interface web.
+- `agent-worker/`: processo contínuo e políticas dos agentes.
+- `shared/`: mundo sintético de testes.
+- `test/`: testes automatizados.
+- `docs/testing.md`: arquitetura, cenários, segurança e limitações.
+- `compose.yaml`: portal e worker; `compose.mariadb.yaml`: banco opcional preservado.
 
 ## Próximas etapas
 
-- [ ] Validar a infraestrutura local.
-- [ ] Implementar autenticação e painel administrativo independente.
-- [ ] Definir o modelo de contas, permissões e auditoria.
-- [ ] Planejar o cliente web e os recursos autorizados.
-- [ ] Configurar backups, HTTPS e monitoramento.
-- [ ] Testar a capacidade da VPS antes de publicar serviços.
+- [x] Autenticação e painel administrativo independente.
+- [x] Registro administrativo de contas, status e auditoria.
+- [x] Agentes de QA e histórico de testes recorrentes.
+- [ ] Validar implantação Docker real na VPS.
+- [ ] Backup automatizado, domínio e HTTPS.
+- [ ] Integração com um sistema de gameplay e recursos próprios ou autorizados.
+- [ ] Gerenciamento de múltiplos administradores, MFA, loja e pagamentos.
 
-Nunca enviar senhas, tokens, backups ou arquivos privados ao repositório.
+Nunca envie segredos, tokens, backups ou dados reais de jogadores ao repositório.

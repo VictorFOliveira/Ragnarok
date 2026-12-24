@@ -11,6 +11,9 @@
 /logs/
 *.sql.gz
 *.dump
+*.sqlite
+*.sqlite-shm
+*.sqlite-wal
 
 # Dependências e builds
 node_modules/
