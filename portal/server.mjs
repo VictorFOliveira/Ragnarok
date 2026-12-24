@@ -30,12 +30,17 @@ function configFromEnv(env) {
     agentToken: env.AGENT_TOKEN,
     secureCookie: env.COOKIE_SECURE === 'true',
     playerRegistration: env.PLAYER_REGISTRATION_ENABLED !== 'false',
+    demoMode: env.ADMIN_DEMO_MODE === 'true',
+    resetAdmin: env.ADMIN_RESET_PASSWORD === 'true',
+    nodeEnv: env.NODE_ENV || 'development',
     port: Number(env.PORT || 8080),
     host: env.HOST || '0.0.0.0'
   };
 }
 function validateConfig(c) {
-  if (!c.adminPassword || c.adminPassword.length < 12 || c.adminPassword.length > 256) throw new Error('ADMIN_PASSWORD precisa ter entre 12 e 256 caracteres.');
+  if (c.demoMode) {
+    if (!['127.0.0.1','::1'].includes(c.host) || c.nodeEnv==='production' || c.adminUser!=='admin' || c.adminPassword!=='admin') throw new Error('Modo de demonstração exige admin/admin, execução local, NODE_ENV=development e interface de loopback.');
+  } else if (!c.adminPassword || c.adminPassword.length < 12 || c.adminPassword.length > 256) throw new Error('ADMIN_PASSWORD precisa ter entre 12 e 256 caracteres.');
   if (!c.agentToken || c.agentToken.length < 32 || c.agentToken.length > 256) throw new Error('AGENT_TOKEN precisa ter entre 32 e 256 caracteres.');
   if (c.adminPassword === c.agentToken) throw new Error('Defina segredos distintos.');
   if (!/^[a-zA-Z0-9_.-]{3,32}$/.test(c.adminUser)) throw new Error('ADMIN_USER inválido.');
@@ -97,7 +102,12 @@ export function createApp(config) {
   const c = { ...configFromEnv({}), ...config };
   validateConfig(c);
   const store = new Store(c.dbPath);
-  const salt = randomBytes(16), passwordHash = scryptSync(c.adminPassword, salt, 32);
+  let admin;
+  try {
+    const bootstrapSalt=randomBytes(16), bootstrapHash=scryptSync(c.adminPassword,bootstrapSalt,32);
+    admin=store.bootstrapAdmin(c.adminUser,bootstrapHash.toString('hex'),bootstrapSalt.toString('hex'),{demo:c.demoMode,reset:c.resetAdmin});
+  } catch(err) { store.close(); throw err; }
+  const salt=Buffer.from(admin.passwordSalt,'hex'),passwordHash=Buffer.from(admin.passwordHash,'hex');
   const attempts = new Map();
   const dummySalt = randomBytes(16), dummyHash = randomBytes(32);
   let playerKdfInFlight = 0;
@@ -121,7 +131,7 @@ export function createApp(config) {
   };
   const session = req => {
     const token = sessionToken(req);
-    const data = token && store.session(hash(token));
+    const data = token && store.session(hash(token),c.adminUser);
     if (!data) throw new ApiError(401, 'Sessão inválida ou expirada.');
     return { token, csrf: data.csrf, username: c.adminUser };
   };
@@ -225,7 +235,7 @@ export function createApp(config) {
         const old = sessionToken(req);
         if (old) store.dropSession(hash(old));
         const token = randomBytes(32).toString('hex'), csrfToken = randomBytes(32).toString('hex');
-        store.addSession(hash(token), csrfToken, Date.now()+SESSION_MS);
+        store.addSession(hash(token), csrfToken, Date.now()+SESSION_MS,c.adminUser);
         store.log(c.adminUser, 'LOGIN_ADMIN', 'Portal');
         return json(res, 200, { username: c.adminUser, csrf: csrfToken }, { 'set-cookie': cookie(token,c.secureCookie,SESSION_MS/1000) });
       }

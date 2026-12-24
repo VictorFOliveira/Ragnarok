@@ -1,0 +1,14 @@
+{
+  "name": "Portal MMORPG — demonstração privada",
+  "image": "node:24-bookworm",
+  "remoteUser": "node",
+  "forwardPorts": [8080],
+  "portsAttributes": {
+    "8080": {
+      "label": "Portal administrativo (demonstração privada)",
+      "onAutoForward": "openBrowser"
+    }
+  },
+  "postCreateCommand": "npm test",
+  "postStartCommand": "bash scripts/start-demo.sh"
+}

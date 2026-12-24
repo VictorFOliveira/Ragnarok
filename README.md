@@ -21,6 +21,19 @@ O upstream é mantido como referência técnica em `docs/upstream.md`. Este repo
 - Simulação isolada: nenhum agente utiliza contas reais, serviços externos ou um modelo de linguagem. São políticas de decisão determinísticas baseadas em observações do ambiente.
 - Persistência SQLite local, sem bibliotecas npm externas, para manter o MVP leve na VPS de 4 GB. MariaDB foi preservado como serviço opcional em `compose.mariadb.yaml` para integrações futuras.
 
+## Testar em um GitHub Codespace privado
+
+O repositório inclui `.devcontainer/devcontainer.json`, que executa os testes e inicia o portal e o worker automaticamente no ambiente de desenvolvimento GitHub Codespaces.
+
+1. No repositório, abra **Code → Codespaces → Create codespace on main** (ou use o botão de criação de Codespaces).
+2. Aguarde a preparação e abra a porta **8080** na aba **Ports**. Confirme que sua visibilidade é **Private**, não pública.
+3. Na demonstração privada, entre com usuário `admin` e senha `admin`.
+4. A página `/players/register` permite experimentar o cadastro; os dados de demonstração ficam em `data/demo/portal.sqlite`.
+
+O script `bash scripts/start-demo.sh` inicia o ambiente manualmente se necessário. Use `bash scripts/stop-demo.sh` para encerrar os processos. O token interno é gerado localmente e não é publicado. Não exponha a porta de demonstração publicamente; `admin/admin` não é uma credencial de produção. GitHub Codespaces pode consumir a cota de horas e armazenamento da sua conta.
+
+**Administrador persistido:** a aplicação cria o registro em `administrators` na primeira inicialização, armazenando somente o hash e o salt. A credencial inicial é preservada em reinicializações; para alterá-la explicitamente, informe uma nova senha forte e `ADMIN_RESET_PASSWORD=true` na inicialização (depois desative o indicador). O modo demo aceita a senha padrão apenas com Node em desenvolvimento e servidor em loopback. Para a VPS use a configuração de produção com senha forte.
+
 ## Iniciar com Docker Compose
 
 Requisitos: Docker Engine e Docker Compose v2.

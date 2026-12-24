@@ -23,8 +23,12 @@ export class Store {
         origin TEXT NOT NULL DEFAULT 'admin', password_hash TEXT, password_salt TEXT,
         email_verified INTEGER NOT NULL DEFAULT 0
       );
+      CREATE TABLE IF NOT EXISTS administrators (
+        username TEXT PRIMARY KEY, password_hash TEXT NOT NULL, password_salt TEXT NOT NULL,
+        is_demo INTEGER NOT NULL DEFAULT 0, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL
+      );
       CREATE TABLE IF NOT EXISTS sessions (
-        token_hash TEXT PRIMARY KEY, csrf TEXT NOT NULL, expires_at INTEGER NOT NULL
+        token_hash TEXT PRIMARY KEY, csrf TEXT NOT NULL, expires_at INTEGER NOT NULL, admin_username TEXT
       );
       CREATE TABLE IF NOT EXISTS audit (
         id INTEGER PRIMARY KEY AUTOINCREMENT, actor TEXT NOT NULL, action TEXT NOT NULL,
@@ -53,6 +57,9 @@ export class Store {
     `);
     // Upgrade the first MVP database in place; preserve existing account records.
     this.tx(() => {
+      const sessionColumns = new Set(this.db.prepare('PRAGMA table_info(sessions)').all().map(x => x.name));
+      if (!sessionColumns.has('admin_username')) this.db.exec('ALTER TABLE sessions ADD COLUMN admin_username TEXT');
+      this.db.exec('DELETE FROM sessions WHERE admin_username IS NULL');
       const columns = new Set(this.db.prepare('PRAGMA table_info(accounts)').all().map(x => x.name));
       const migrations = {
         origin: "TEXT NOT NULL DEFAULT 'admin'",
@@ -86,11 +93,33 @@ export class Store {
     this.db.prepare('INSERT INTO audit(actor,action,target,at) VALUES(?,?,?,?)').run(actor, action, target, Date.now());
     this.db.exec('DELETE FROM audit WHERE id IN (SELECT id FROM audit ORDER BY id DESC LIMIT -1 OFFSET 1000)');
   }
-  addSession(hash, csrf, expiry) {
-    this.db.prepare('DELETE FROM sessions WHERE expires_at <= ?').run(Date.now());
-    this.db.prepare('INSERT INTO sessions VALUES(?,?,?)').run(hash, csrf, expiry);
+  bootstrapAdmin(username, passwordHash, passwordSalt, {demo=false,reset=false}={}) {
+    return this.tx(() => {
+      const existing = this.adminForAuth(username);
+      const now = Date.now();
+      if (existing) {
+        if (existing.isDemo !== demo && !reset) throw new Error('A conta existente pertence a outro modo. Defina ADMIN_RESET_PASSWORD=true para trocar a credencial explicitamente.');
+        if (reset) {
+          this.db.prepare('UPDATE administrators SET password_hash=?,password_salt=?,is_demo=?,updated_at=? WHERE username=?').run(passwordHash,passwordSalt,Number(demo),now,username);
+          this.db.exec('DELETE FROM sessions');
+          this.log(username,'ADMIN_SENHA_ALTERADA','Portal');
+        }
+      } else {
+        this.db.prepare('INSERT INTO administrators(username,password_hash,password_salt,is_demo,created_at,updated_at) VALUES(?,?,?,?,?,?)').run(username,passwordHash,passwordSalt,Number(demo),now,now);
+        this.log(username,'ADMIN_CRIADO','Portal');
+      }
+      return this.adminForAuth(username);
+    });
   }
-  session(hash) { return this.db.prepare('SELECT csrf FROM sessions WHERE token_hash=? AND expires_at>?').get(hash, Date.now()); }
+  adminForAuth(username) {
+    const row = this.db.prepare('SELECT username,password_hash AS passwordHash,password_salt AS passwordSalt,is_demo AS isDemo FROM administrators WHERE username=?').get(username);
+    return row ? {...row,isDemo:!!row.isDemo} : null;
+  }
+  addSession(hash, csrf, expiry,username) {
+    this.db.prepare('DELETE FROM sessions WHERE expires_at <= ?').run(Date.now());
+    this.db.prepare('INSERT INTO sessions(token_hash,csrf,expires_at,admin_username) VALUES(?,?,?,?)').run(hash, csrf, expiry,username);
+  }
+  session(hash,username) { return this.db.prepare('SELECT csrf FROM sessions WHERE token_hash=? AND expires_at>? AND admin_username=?').get(hash, Date.now(),username); }
   dropSession(hash) { this.db.prepare('DELETE FROM sessions WHERE token_hash=?').run(hash); }
   accounts(search = '') {
     const pattern = '%' + search.replace(/[%_\\]/g, '\\$&') + '%';

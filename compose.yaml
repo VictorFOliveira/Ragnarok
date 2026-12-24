@@ -10,6 +10,7 @@ services:
       DB_PATH: /data/portal.sqlite
       ADMIN_USER: ${ADMIN_USER:-admin}
       ADMIN_PASSWORD: ${ADMIN_PASSWORD:?Defina ADMIN_PASSWORD com pelo menos 12 caracteres}
+      ADMIN_RESET_PASSWORD: ${ADMIN_RESET_PASSWORD:-false}
       AGENT_TOKEN: ${AGENT_TOKEN:?Defina AGENT_TOKEN com pelo menos 32 caracteres}
       COOKIE_SECURE: ${COOKIE_SECURE:-false}
       PLAYER_REGISTRATION_ENABLED: ${PLAYER_REGISTRATION_ENABLED:-true}
